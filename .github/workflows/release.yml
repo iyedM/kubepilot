@@ -55,7 +55,13 @@ jobs:
             tar -C "${STAGE}" -czf "dist/why-slow_${GOOS}_${GOARCH}.tar.gz" why-slow kubectl-why_slow kubepilot-server eval-score LICENSE README.md
             rm -rf "${STAGE}"
           done
-          (cd dist && sha256sum *.tar.gz > SHA256SUMS)
+          STAGE_WIN="dist/kubepilot_windows_amd64"
+          mkdir -p "${STAGE_WIN}"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${STAGE_WIN}/kubectl-why_slow.exe" ./cmd/why-slow
+          cp LICENSE README.md "${STAGE_WIN}/"
+          (cd "${STAGE_WIN}" && zip -q "../why-slow_windows_amd64.zip" kubectl-why_slow.exe LICENSE README.md)
+          rm -rf "${STAGE_WIN}"
+          (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - name: Upload release artifacts
@@ -64,6 +70,7 @@ jobs:
           name: release-archives
           path: |
             dist/*.tar.gz
+            dist/*.zip
             dist/SHA256SUMS
 
       - name: Publish or Update GitHub Release (on tag push or release publish)
@@ -73,9 +80,9 @@ jobs:
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/*.tar.gz dist/SHA256SUMS --clobber
+            gh release upload "${TAG}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber
           else
-            gh release create "${TAG}" dist/*.tar.gz dist/SHA256SUMS \
+            gh release create "${TAG}" dist/*.tar.gz dist/*.zip dist/SHA256SUMS \
               --title "KubePilot ${TAG}" \
               --notes "Deterministic, strictly read-only Kubernetes root-cause diagnosis for slow or failing GenAI workloads (24/24 = 100% held-out test recall, 0/21 false positives)."
           fi

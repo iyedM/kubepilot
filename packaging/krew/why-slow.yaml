@@ -5,20 +5,19 @@ metadata:
 spec:
   version: v0.3.0
   homepage: https://github.com/iyedM/kubepilot
-  shortDescription: Diagnose why a GenAI workload on Kubernetes was slow or failed
+  shortDescription: Explain why GenAI workloads are slow or failing
   description: |
-    kubectl-why-slow correlates OpenTelemetry GenAI traces (from Grafana Tempo,
-    with zero prompt/completion capture), Kubernetes pod state and events, and
-    Prometheus kernel/GPU metrics (cAdvisor CFS, Linux PSI, vLLM KV-cache, and
-    NVIDIA DCGM) through deterministic Go rules with zero LLM calls in the
-    diagnosis path and strictly read-only RBAC. It outputs the top-3 probable
-    causes with timestamped UTC evidence and confidence scores, or abstains
-    with "unknown" when evidence is ambiguous. Also includes a read-only MCP
-    stdio server mode (--mcp-stdio).
+    Diagnoses tail-latency spikes and failures in Kubernetes-hosted GenAI and
+    LLM inference workloads without mutating cluster state. Correlates
+    OpenTelemetry GenAI traces (from Tempo, with prompt and completion text
+    omitted), Kubernetes pod state and events, and Prometheus kernel and GPU
+    metrics (cAdvisor CFS throttling, Linux PSI CPU contention, vLLM KV-cache
+    saturation, and NVIDIA DCGM throttling or XID faults) through deterministic
+    rules to report the top three probable causes with timestamped evidence and
+    confidence scores, or abstains when evidence is ambiguous.
   caveats: |
-    Requires read-only RBAC access (get, list, watch) to pods and events in the
-    target namespace, plus connectivity to Prometheus and Grafana Tempo (via
-    Kubernetes service proxy or --prometheus-url / --tempo-url).
+    Requires read-only RBAC permissions to list pods and events in the target
+    namespace, plus network access to Prometheus and Grafana Tempo.
   platforms:
   - selector:
       matchLabels:
@@ -68,3 +67,15 @@ spec:
     - from: LICENSE
       to: .
     bin: kubectl-why_slow
+  - selector:
+      matchLabels:
+        os: windows
+        arch: amd64
+    uri: https://github.com/iyedM/kubepilot/releases/download/v0.3.0/why-slow_windows_amd64.zip
+    sha256: "5ee5f301dd119f368fbb5323be980d70d084298e559af0c7f5301ddf8e547da8"
+    files:
+    - from: kubectl-why_slow.exe
+      to: .
+    - from: LICENSE
+      to: .
+    bin: kubectl-why_slow.exe
