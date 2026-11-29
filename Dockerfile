@@ -14,3 +14,6 @@ COPY --from=builder /out/kubepilot-server /usr/local/bin/kubepilot-server
 USER 65532:65532
 EXPOSE 8090
 ENTRYPOINT ["/usr/local/bin/kubepilot-server"]
+# Default to read-only MCP stdio mode for zero-arg container inspection (e.g. Glama / Docker MCP);
+# Kubernetes/Helm deployments override CMD with explicit "--listen=:8090" args.
+CMD ["--mcp-stdio"]
