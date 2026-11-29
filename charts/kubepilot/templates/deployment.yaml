@@ -23,6 +23,8 @@ spec:
         prometheus.io/port: "{{ .Values.service.port }}"
     spec:
       serviceAccountName: {{ default .Release.Name .Values.serviceAccount.name }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: kubepilot-server
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -43,10 +45,18 @@ spec:
           {{- if .Values.operator.enabled }}
             - "--enable-operator=true"
           {{- end }}
+          {{- if .Values.persistence.enabled }}
+            - "--store-path=/data/incidents.jsonl"
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
               protocol: TCP
+          {{- if .Values.persistence.enabled }}
+          volumeMounts:
+            - name: incident-store
+              mountPath: /data
+          {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -63,3 +73,9 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.persistence.enabled }}
+      volumes:
+        - name: incident-store
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-store
+      {{- end }}

@@ -53,4 +53,17 @@ jobs:
         run: make lint
 
       - name: Lint Helm chart
-        run: helm lint charts/kubepilot
+        run: |
+          helm lint charts/kubepilot
+          helm lint charts/kubepilot --set persistence.enabled=true
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Check Terraform formatting & validity
+        run: |
+          terraform -chdir=deploy/terraform fmt -check
+          terraform -chdir=deploy/terraform init -backend=false
+          terraform -chdir=deploy/terraform validate

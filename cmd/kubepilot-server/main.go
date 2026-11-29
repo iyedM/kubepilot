@@ -45,6 +45,7 @@ func run(args []string) error {
 	pollInterval := fs.Duration("poll-interval", 0, "Optional background diagnosis poll interval (0 disables polling)")
 	enableOperator := fs.Bool("enable-operator", false, "Enable read-only GenAIIncident CRD reconciliation loop")
 	mcpStdio := fs.Bool("mcp-stdio", false, "Run as a read-only Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout")
+	storePath := fs.String("store-path", "", "Optional crash-safe JSONL file path to persist diagnosed incidents across pod restarts")
 	seedRunsDir := fs.String("seed-runs-dir", "", "Optional directory of recorded runs (e.g. eval/runs/dev) to preload on startup")
 	seedLimit := fs.Int("seed-limit", 25, "Maximum number of recorded runs to preload from --seed-runs-dir")
 
@@ -76,6 +77,7 @@ func run(args []string) error {
 		LiveConfig:    liveCfg,
 		CostEstimator: costEst,
 		UIHandler:     ui.NewHandler(),
+		StorePath:     *storePath,
 		WebhookURL:    *webhookURL,
 	})
 

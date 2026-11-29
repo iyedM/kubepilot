@@ -2,8 +2,8 @@ apiVersion: v2
 name: kubepilot
 description: Read-only Kubernetes diagnosis service and Web UI explaining why GenAI requests were slow or failed
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.3.0
+appVersion: "0.3.0"
 keywords:
   - kubernetes
   - genai

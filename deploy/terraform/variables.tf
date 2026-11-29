@@ -37,7 +37,7 @@ variable "image_repository" {
 variable "image_tag" {
   description = "Immutable container image tag for KubePilot."
   type        = string
-  default     = "0.2.1"
+  default     = "0.3.0"
 }
 
 variable "prometheus_url" {

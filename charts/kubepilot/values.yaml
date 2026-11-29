@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   repository: ghcr.io/iyedm/kubepilot
   pullPolicy: IfNotPresent
-  tag: "0.1.0"
+  tag: "0.3.0"
 
 serviceAccount:
   create: true
@@ -23,6 +23,12 @@ pollInterval: "60s"
 operator:
   enabled: false
 
+persistence:
+  enabled: false
+  accessMode: ReadWriteOnce
+  size: 1Gi
+  storageClass: ""
+
 service:
   type: ClusterIP
   port: 8090
@@ -35,12 +41,20 @@ resources:
     cpu: 500m
     memory: 256Mi
 
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
 securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
   runAsNonRoot: true
   runAsUser: 65532
   runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
   capabilities:
     drop:
       - ALL

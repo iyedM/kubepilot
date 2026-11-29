@@ -120,6 +120,7 @@ type Config struct {
 	CostEstimator CostEstimator
 	UIHandler     http.Handler
 	MaxIncidents  int
+	StorePath     string
 	WebhookURL    string
 	HTTPClient    *http.Client
 }
@@ -128,6 +129,7 @@ type Config struct {
 type Server struct {
 	cfg                  Config
 	mu                   sync.RWMutex
+	persistMu            sync.Mutex
 	seq                  int64
 	webhookSent          int64
 	webhookFailed        int64
@@ -163,6 +165,7 @@ func New(cfg Config) *Server {
 		subscribers: make(map[chan IncidentRecord]struct{}),
 		mux:         http.NewServeMux(),
 	}
+	_ = s.loadFromStorePath()
 	s.registerRoutes()
 	return s
 }
@@ -204,6 +207,7 @@ func (s *Server) RecordIncident(rec IncidentRecord) IncidentRecord {
 	}
 	s.mu.Unlock()
 
+	_ = s.persistStoreSnapshot()
 	s.broadcastIncident(rec)
 	return rec
 }
@@ -712,6 +716,7 @@ func (s *Server) handleSeed(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.incidents = nil
 		s.mu.Unlock()
+		_ = s.persistStoreSnapshot()
 	}
 	limit := req.Limit
 	if limit <= 0 {
