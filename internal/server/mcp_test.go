@@ -205,3 +205,31 @@ func TestMCPStdioNewlineAndContentLengthFraming(t *testing.T) {
 		t.Fatalf("unexpected Content-Length framed output:\n%s", framedOut.String())
 	}
 }
+
+func TestMCPAndSimulatorVLLMKVCacheAndGPUXID(t *testing.T) {
+	srv := New(Config{CostEstimator: stubCostEstimator{}})
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{
+		"jsonrpc":"2.0",
+		"id":42,
+		"method":"tools/call",
+		"params":{
+			"name":"kubepilot_simulate_what_if",
+			"arguments":{
+				"scenario_name":"vllm-kv-spike",
+				"vllm_kv_cache_pct":96.5,
+				"vllm_requests_waiting":8,
+				"vllm_preemptions":5
+			}
+		}
+	}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("MCP simulate vLLM status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "vllm_kv_cache_saturation") || !strings.Contains(rec.Body.String(), "--enable-chunked-prefill") {
+		t.Fatalf("expected vllm_kv_cache_saturation and chunked-prefill GitOps patch, got:\n%s", rec.Body.String())
+	}
+}

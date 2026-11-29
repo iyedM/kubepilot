@@ -15,6 +15,7 @@ import (
 	"github.com/iyedM/kubepilot/internal/collector/live"
 	"github.com/iyedM/kubepilot/internal/collector/offline"
 	"github.com/iyedM/kubepilot/internal/cost"
+	"github.com/iyedM/kubepilot/internal/gpudiag"
 	"github.com/iyedM/kubepilot/internal/rules"
 	"github.com/iyedM/kubepilot/internal/server"
 	"github.com/iyedM/kubepilot/internal/snapshot"
@@ -123,7 +124,7 @@ func runWithIO(args []string, in io.Reader, out io.Writer) error {
 		}
 	}
 
-	report := rules.Diagnose(snap)
+	report := gpudiag.AugmentReport(snap, rules.Diagnose(snap))
 	switch *format {
 	case "json":
 		enc := json.NewEncoder(out)

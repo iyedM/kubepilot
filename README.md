@@ -22,7 +22,7 @@
 Given a trace ID or a time window, KubePilot correlates:
 - **OpenTelemetry traces** carrying `gen_ai.*` spans (from Grafana Tempo, with zero prompt/completion capture),
 - **Kubernetes events and Pod/Node/PVC state**, and
-- **Prometheus metrics** (cAdvisor CFS throttling, Linux PSI CPU pressure, `kube-state-metrics`, and `llama.cpp` serving metrics),
+- **Prometheus metrics** (cAdvisor CFS throttling, Linux PSI CPU pressure, `kube-state-metrics`, `llama.cpp` serving metrics, plus production **vLLM** PagedAttention KV-cache & **NVIDIA DCGM** GPU throttling/XID counters),
 
 and outputs the **top-3 probable causes**, each with **timestamped evidence**, a **confidence score**, an **OpenCost Operational FinOps 2.0 ROI & waste estimate**, a **DevSecOps PSS-Restricted posture audit**, and a **controlled Human-in-the-Loop SRE runbook**. When the evidence is ambiguous, it returns **`"unknown"`** instead of guessing.
 
@@ -108,7 +108,7 @@ flowchart LR
 
 ## Key Features & Design Principles
 
-- **Deterministic First (Zero LLM in the Diagnosis Loop):** Every diagnosis is produced in `< 1 s` by 8 pure, explainable Go rules in [`internal/rules/`](internal/rules/). Identical snapshots always yield identical causes and evidence.
+- **Deterministic First (Zero LLM in the Diagnosis Loop):** Every diagnosis is produced in `< 1 s` by pure, explainable Go rules in [`internal/rules/`](internal/rules/) (8 frozen v1 Kubernetes/CPU rules) and [`internal/gpudiag/`](internal/gpudiag/) (vLLM KV-cache saturation & NVIDIA DCGM GPU clock throttling / XID hardware faults, with streaming **TTFT vs. TPOT** latency decomposition). Identical snapshots always yield identical causes and evidence.
 - **Strictly Read-Only RBAC & PSS-Restricted Posture Auditor:** No pod restarting, no patching, no autoscaling, and no privileged eBPF DaemonSet (`hostPID`/`CAP_BPF`). Built-in `/api/v1/incidents/{id}/security` auditor scores workload and patch compliance (`0–100`) across 6 controls (RBAC least privilege, prompt redaction, resource limits, image tag pinning, `hostPath` isolation, and patch safety).
 - **Operational FinOps 2.0 & Unit Economics:** Computes window cost/waste, **30-day projected monthly waste (`$/mo`)**, **GenAI unit economics (`$/1k requests` & `$/1M output tokens`)**, and the **monthly cost delta (`PatchMonthlyDeltaUSD`)** of the suggested GitOps remediation patch.
 - **5-Channel Signal Resilience & Controlled SRE Runbook:** `/api/v1/incidents/{id}/runbook` reports per-channel health and explicit graceful-degradation fallbacks if Tempo, Prometheus, or Kubernetes Events are unavailable, alongside a 4-step human-approved remediation & rollback runbook.

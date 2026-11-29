@@ -21,9 +21,14 @@ import (
 
 	"github.com/iyedM/kubepilot/internal/collector/live"
 	"github.com/iyedM/kubepilot/internal/collector/offline"
+	"github.com/iyedM/kubepilot/internal/gpudiag"
 	"github.com/iyedM/kubepilot/internal/rules"
 	"github.com/iyedM/kubepilot/internal/snapshot"
 )
+
+func diagnoseSnapshot(snap *snapshot.Snapshot) snapshot.Report {
+	return gpudiag.AugmentReport(snap, rules.Diagnose(snap))
+}
 
 // CollectFunc abstracts live or mock snapshot collection for testability.
 type CollectFunc func(ctx context.Context, cfg live.Config) (*snapshot.Snapshot, error)
@@ -252,7 +257,7 @@ func (s *Server) SeedFromRunsDir(ctx context.Context, dir string, limit int) (in
 		if err != nil {
 			continue
 		}
-		rep := rules.Diagnose(snap)
+		rep := diagnoseSnapshot(snap)
 		rec := s.buildRecord(ctx, "run-dir", name, snap, rep)
 		if meta != nil && meta.RunID != "" {
 			rec.ID = meta.RunID
@@ -282,7 +287,7 @@ func (s *Server) PollOnce(ctx context.Context, from, to time.Time, traceID strin
 	if err != nil {
 		return IncidentRecord{}, err
 	}
-	rep := rules.Diagnose(snap)
+	rep := diagnoseSnapshot(snap)
 	rec := s.buildRecord(ctx, "live", "", snap, rep)
 	if recordAll || rep.Status == snapshot.StatusDiagnosed {
 		rec = s.RecordIncident(rec)
@@ -378,7 +383,7 @@ func (s *Server) diagnoseRunDirInternal(ctx context.Context, runDir, source stri
 	if meta != nil && meta.RunID != "" {
 		runID = meta.RunID
 	}
-	rep := rules.Diagnose(snap)
+	rep := diagnoseSnapshot(snap)
 	rec := s.buildRecord(ctx, source, runID, snap, rep)
 	rec.ID = runID
 	rec = s.RecordIncident(rec)
@@ -515,7 +520,7 @@ func (s *Server) handleDiagnose(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	rep := rules.Diagnose(snap)
+	rep := diagnoseSnapshot(snap)
 	rec := s.buildRecord(ctx, source, runID, snap, rep)
 	rec = s.RecordIncident(rec)
 	if rep.Status == snapshot.StatusDiagnosed && s.cfg.WebhookURL != "" {
@@ -616,7 +621,7 @@ func (s *Server) handleIncidentByID(w http.ResponseWriter, r *http.Request) {
 			if snap, meta, err := offline.LoadRunDir(candidate, offline.Options{
 				SkewTolerance: s.cfg.LiveConfig.SkewTolerance,
 			}); err == nil {
-				rep := rules.Diagnose(snap)
+				rep := diagnoseSnapshot(snap)
 				loaded := s.buildRecord(r.Context(), "run-dir", rel, snap, rep)
 				if meta != nil && meta.RunID != "" {
 					loaded.ID = meta.RunID
@@ -1438,6 +1443,50 @@ spec:
             - name: CHAT_API_DELAY_PROBABILITY
               value: "0"
 `, wl, ns)
+
+	case snapshot.CauseVLLMKVCacheSaturation:
+		return fmt.Sprintf(`# Read-Only GitOps Strategic Merge Patch (kubectl apply -f patch.yaml)
+# Cause: vLLM PagedAttention KV-cache saturation & sequence preemptions on %s
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: %s
+          args:
+            - "--gpu-memory-utilization"
+            - "0.92"
+            - "--enable-chunked-prefill"
+            - "--max-num-seqs"
+            - "64"
+`, wl, deployName, ns, containerName)
+
+	case snapshot.CauseGPUThrottlingOrXID:
+		return fmt.Sprintf(`# Read-Only GitOps Strategic Merge Patch (kubectl apply -f patch.yaml)
+# Cause: NVIDIA GPU clock throttling or XID hardware fault impacting %s
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: %s
+  namespace: %s
+spec:
+  template:
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubepilot.io/gpu-health
+                    operator: NotIn
+                    values:
+                      - "degraded"
+`, wl, deployName, ns)
 	}
 	return ""
 }

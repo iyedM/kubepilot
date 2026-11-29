@@ -20,6 +20,11 @@ const (
 	CauseConfigChange   Cause = "config_change"
 	CauseHostContention Cause = "host_cpu_contention"
 	CauseUnknownNoInfra Cause = "unknown_no_infrastructure_cause"
+
+	// Extended production GPU & LLM engine causes evaluated by internal/gpudiag
+	// (kept outside the frozen v1 closed catalog so p2-v1 evaluation remains bit-exact).
+	CauseVLLMKVCacheSaturation Cause = "vllm_kv_cache_saturation"
+	CauseGPUThrottlingOrXID    Cause = "gpu_throttling_or_xid"
 )
 
 // AllCatalogCauses returns the closed list of v1 catalog causes.
@@ -120,12 +125,14 @@ type TraceSummary struct {
 
 	// Timestamps and durations derived from the HTTP server span (if present)
 	// and the GenAI client span.
-	StartTime         time.Time `json:"startTime"`
-	EndTime           time.Time `json:"endTime"`
-	HTTPDurationMs    float64   `json:"httpDurationMs,omitempty"`
-	InferenceMs       float64   `json:"inferenceMs"`
-	PreInferenceGapMs float64   `json:"preInferenceGapMs,omitempty"`
-	HTTPStatusCode    int       `json:"httpStatusCode,omitempty"`
+	StartTime            time.Time `json:"startTime"`
+	EndTime              time.Time `json:"endTime"`
+	HTTPDurationMs       float64   `json:"httpDurationMs,omitempty"`
+	InferenceMs          float64   `json:"inferenceMs"`
+	PreInferenceGapMs    float64   `json:"preInferenceGapMs,omitempty"`
+	TimeToFirstTokenMs   float64   `json:"timeToFirstTokenMs,omitempty"`
+	TimePerOutputTokenMs float64   `json:"timePerOutputTokenMs,omitempty"`
+	HTTPStatusCode       int       `json:"httpStatusCode,omitempty"`
 
 	// Normalized GenAI call metadata (populated by internal/genai).
 	Operation         string   `json:"operation"`

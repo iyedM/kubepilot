@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/iyedM/kubepilot/internal/rules"
 	"github.com/iyedM/kubepilot/internal/snapshot"
 )
 
@@ -489,7 +488,7 @@ func (s *Server) handleAlertmanagerWebhook(w http.ResponseWriter, r *http.Reques
 		if err != nil {
 			continue
 		}
-		rep := rules.Diagnose(snap)
+		rep := diagnoseSnapshot(snap)
 		rec := s.buildRecord(ctx, "alertmanager", "", snap, rep)
 		rec.Namespace = ns
 		rec = s.RecordIncident(rec)
@@ -671,19 +670,25 @@ func filepathBase(p string) string {
 // What-If Chaos Sandbox. The server builds a snapshot.Snapshot from these
 // parameters and evaluates it through the unmodified rules.Diagnose engine.
 type SimulateRequest struct {
-	ScenarioName         string  `json:"scenarioName,omitempty"`
-	Namespace            string  `json:"namespace,omitempty"`
-	CFSThrottledPct      float64 `json:"cfsThrottledPct"`      // 0..100 %
-	OOMKilled            bool    `json:"oomKilled"`            // Exit 137 + OOMKilled state
-	OOMTarget            string  `json:"oomTarget,omitempty"`  // "model-server" or "chat-api"
-	UnschedulableReason  string  `json:"unschedulableReason"`  // "", "insufficient_cpu", "node_taint", "pvc_unbound", "node_selector"
-	ReadinessProbeMode   string  `json:"readinessProbeMode"`   // "", "http_404", "initial_delay_600"
-	ColdStartInitSec     float64 `json:"coldStartInitSec"`     // 0..180s initContainer duration
-	ConfigThreads        int     `json:"configThreads"`        // 4 (healthy) or 1 (regression)
-	HostPSIMsPerSec      float64 `json:"hostPsiMsPerSec"`      // 0..150 ms/s Linux PSI CPU waiting
-	AppPreInferenceGapMs float64 `json:"appPreInferenceGapMs"` // 0..3000 ms gap before GenAI client span
-	DecoyNoiseOOM        bool    `json:"decoyNoiseOom"`        // Inject OOMKilled decoy in noise namespace
-	RecordInStore        bool    `json:"recordInStore"`        // Persist in incident store
+	ScenarioName            string  `json:"scenarioName,omitempty"`
+	Namespace               string  `json:"namespace,omitempty"`
+	CFSThrottledPct         float64 `json:"cfsThrottledPct"`         // 0..100 %
+	OOMKilled               bool    `json:"oomKilled"`               // Exit 137 + OOMKilled state
+	OOMTarget               string  `json:"oomTarget,omitempty"`     // "model-server" or "chat-api"
+	UnschedulableReason     string  `json:"unschedulableReason"`     // "", "insufficient_cpu", "node_taint", "pvc_unbound", "node_selector"
+	ReadinessProbeMode      string  `json:"readinessProbeMode"`      // "", "http_404", "initial_delay_600"
+	ColdStartInitSec        float64 `json:"coldStartInitSec"`        // 0..180s initContainer duration
+	ConfigThreads           int     `json:"configThreads"`           // 4 (healthy) or 1 (regression)
+	HostPSIMsPerSec         float64 `json:"hostPsiMsPerSec"`         // 0..150 ms/s Linux PSI CPU waiting
+	AppPreInferenceGapMs    float64 `json:"appPreInferenceGapMs"`    // 0..3000 ms gap before GenAI client span
+	VLLMKVCachePct          float64 `json:"vllmKvCachePct"`          // 0..100 % vLLM GPU KV-cache usage
+	VLLMRequestsWaiting     int     `json:"vllmRequestsWaiting"`     // Queued requests waiting on KV blocks
+	VLLMPreemptions         int     `json:"vllmPreemptions"`         // Sequence preemptions in window
+	GPUClockThrottleBitmask uint64  `json:"gpuClockThrottleBitmask"` // NVML DCGM_FI_DEV_CLOCK_THROTTLE_REASONS bitmask
+	GPUXIDCode              int     `json:"gpuXidCode"`              // NVIDIA XID error code (e.g. 31, 48, 79)
+	GPUTempCelsius          float64 `json:"gpuTempCelsius"`          // GPU temperature in °C
+	DecoyNoiseOOM           bool    `json:"decoyNoiseOom"`           // Inject OOMKilled decoy in noise namespace
+	RecordInStore           bool    `json:"recordInStore"`           // Persist in incident store
 }
 
 // BuildSimulatedSnapshot constructs a realistic multi-signal Snapshot from req.
@@ -745,6 +750,15 @@ func BuildSimulatedSnapshot(req SimulateRequest) *snapshot.Snapshot {
 		errFraction = math.Max(errFraction, 0.35)
 		latMult = math.Max(latMult, 2.4)
 	}
+	if req.VLLMKVCachePct >= 90 {
+		latMult = math.Max(latMult, 6.0)
+	}
+	if req.GPUClockThrottleBitmask > 3 {
+		latMult = math.Max(latMult, 3.8)
+	}
+	if req.GPUXIDCode > 0 {
+		errFraction = math.Max(errFraction, 0.70)
+	}
 
 	// 1. Baseline & Fault Window Requests + OTel Traces
 	for i := 0; i < 6; i++ {
@@ -785,25 +799,37 @@ func BuildSimulatedSnapshot(req SimulateRequest) *snapshot.Snapshot {
 			CompletionToks:  32,
 		})
 
+		ttftMs := 0.0
+		tpotMs := 0.0
+		if req.VLLMKVCachePct >= 90 {
+			ttftMs = infMs * 0.85
+			tpotMs = (infMs - ttftMs) / 31.0
+		} else if req.GPUClockThrottleBitmask > 3 {
+			ttftMs = 190.0
+			tpotMs = math.Max(95.0, (infMs-ttftMs)/31.0)
+		}
+
 		snap.Traces = append(snap.Traces, snapshot.TraceSummary{
-			TraceID:           traceID,
-			SpanID:            fmt.Sprintf("span%012d", i+1),
-			StartTime:         ts.Add(-time.Duration(totalMs) * time.Millisecond),
-			EndTime:           ts,
-			HTTPDurationMs:    totalMs,
-			InferenceMs:       infMs,
-			PreInferenceGapMs: gapMs,
-			HTTPStatusCode:    status,
-			Operation:         "chat",
-			RequestModel:      "TinyLlama-1.1B-Chat",
-			InputTokens:       24,
-			OutputTokens:      32,
-			Error:             status >= 400,
-			ClientPodName:     chatPodName,
-			ClientNamespace:   ns,
-			ClientNodeName:    "kubepilot-lab-worker2",
-			ClientDeployment:  "chat-api",
-			ServiceName:       "chat-api",
+			TraceID:              traceID,
+			SpanID:               fmt.Sprintf("span%012d", i+1),
+			StartTime:            ts.Add(-time.Duration(totalMs) * time.Millisecond),
+			EndTime:              ts,
+			HTTPDurationMs:       totalMs,
+			InferenceMs:          infMs,
+			PreInferenceGapMs:    gapMs,
+			TimeToFirstTokenMs:   ttftMs,
+			TimePerOutputTokenMs: tpotMs,
+			HTTPStatusCode:       status,
+			Operation:            "chat",
+			RequestModel:         "TinyLlama-1.1B-Chat",
+			InputTokens:          24,
+			OutputTokens:         32,
+			Error:                status >= 400,
+			ClientPodName:        chatPodName,
+			ClientNamespace:      ns,
+			ClientNodeName:       "kubepilot-lab-worker2",
+			ClientDeployment:     "chat-api",
+			ServiceName:          "chat-api",
 		})
 	}
 
@@ -1122,6 +1148,59 @@ func BuildSimulatedSnapshot(req SimulateRequest) *snapshot.Snapshot {
 		}
 	}
 
+	if req.VLLMKVCachePct > 0 {
+		snap.Metrics["vllm_gpu_cache_usage_perc"] = snapshot.Series{
+			Streams: []snapshot.MetricStream{{
+				Labels:  lbls,
+				Samples: []snapshot.MetricSample{{Timestamp: t0.Add(60 * time.Second), Value: req.VLLMKVCachePct / 100.0}},
+			}},
+		}
+	}
+	if req.VLLMRequestsWaiting > 0 {
+		snap.Metrics["vllm_num_requests_waiting"] = snapshot.Series{
+			Streams: []snapshot.MetricStream{{
+				Labels:  lbls,
+				Samples: []snapshot.MetricSample{{Timestamp: t0.Add(60 * time.Second), Value: float64(req.VLLMRequestsWaiting)}},
+			}},
+		}
+	}
+	if req.VLLMPreemptions > 0 {
+		snap.Metrics["vllm_num_preemptions_total"] = snapshot.Series{
+			Streams: []snapshot.MetricStream{{
+				Labels: lbls,
+				Samples: []snapshot.MetricSample{
+					{Timestamp: t0.Add(15 * time.Second), Value: 0},
+					{Timestamp: t0.Add(90 * time.Second), Value: float64(req.VLLMPreemptions)},
+				},
+			}},
+		}
+	}
+	gpuLabels := map[string]string{"Hostname": "kubepilot-lab-worker", "pod": modelPodName, "namespace": ns, "gpu": "0"}
+	if req.GPUClockThrottleBitmask > 0 {
+		snap.Metrics["dcgm_clock_throttle_reasons"] = snapshot.Series{
+			Streams: []snapshot.MetricStream{{
+				Labels:  gpuLabels,
+				Samples: []snapshot.MetricSample{{Timestamp: t0.Add(60 * time.Second), Value: float64(req.GPUClockThrottleBitmask)}},
+			}},
+		}
+	}
+	if req.GPUTempCelsius > 0 {
+		snap.Metrics["dcgm_gpu_temp"] = snapshot.Series{
+			Streams: []snapshot.MetricStream{{
+				Labels:  gpuLabels,
+				Samples: []snapshot.MetricSample{{Timestamp: t0.Add(60 * time.Second), Value: req.GPUTempCelsius}},
+			}},
+		}
+	}
+	if req.GPUXIDCode > 0 {
+		snap.Metrics["dcgm_xid_errors"] = snapshot.Series{
+			Streams: []snapshot.MetricStream{{
+				Labels:  gpuLabels,
+				Samples: []snapshot.MetricSample{{Timestamp: t0.Add(60 * time.Second), Value: float64(req.GPUXIDCode)}},
+			}},
+		}
+	}
+
 	return snap
 }
 
@@ -1139,7 +1218,7 @@ func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snap := BuildSimulatedSnapshot(req)
-	rep := rules.Diagnose(snap)
+	rep := diagnoseSnapshot(snap)
 	rec := s.buildRecord(r.Context(), "simulator", req.ScenarioName, snap, rep)
 	if req.ScenarioName != "" {
 		rec.ID = "sim--" + sanitizeID(req.ScenarioName)

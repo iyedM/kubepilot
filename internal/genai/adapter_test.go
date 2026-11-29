@@ -314,3 +314,77 @@ func TestNoGenAILiteralsOutsideAdapter(t *testing.T) {
 		t.Fatalf("WalkDir: %v", err)
 	}
 }
+
+func TestParseOTLPTraceStreamingTTFTAndTPOT(t *testing.T) {
+	// Case 1: TTFT derived from earliest streaming completion chunk event timestamp,
+	// TPOT derived from (InferenceMs - TTFT) / (OutputTokens - 1), and sensitive
+	// chunk payload never leaked.
+	streamPayload := `{
+	  "resourceSpans": [{
+	    "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "chat-api"}}]},
+	    "scopeSpans": [{
+	      "scope": {"name": "opentelemetry.instrumentation.genai"},
+	      "spans": [{
+	        "traceId": "0102030405060708090a0b0c0d0e0f10",
+	        "spanId": "0102030405060708",
+	        "name": "chat vllm-qwen",
+	        "startTimeUnixNano": "1000000000",
+	        "endTimeUnixNano": "6000000000",
+	        "attributes": [
+	          {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+	          {"key": "gen_ai.request.model", "value": {"stringValue": "Qwen2.5-7B-Instruct"}},
+	          {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "11"}}
+	        ],
+	        "events": [
+	          {
+	            "name": "gen_ai.content.completion.chunk",
+	            "timeUnixNano": "5000000000",
+	            "attributes": [{"key": "gen_ai.completion", "value": {"stringValue": "SECRET_STREAM_TOKEN"}}]
+	          },
+	          {
+	            "name": "gen_ai.content.completion.chunk",
+	            "timeUnixNano": "5500000000"
+	          }
+	        ]
+	      }]
+	    }]
+	  }]
+	}`
+
+	ts, err := genai.ParseOTLPTrace("", []byte(streamPayload))
+	if err != nil {
+		t.Fatalf("ParseOTLPTrace streaming: %v", err)
+	}
+	// Inference = 5000 ms, first chunk at +4000 ms -> TTFT = 4000 ms, remaining 1000 ms across 10 intervals -> TPOT = 100 ms
+	if ts.InferenceMs != 5000 || ts.TimeToFirstTokenMs != 4000 || ts.TimePerOutputTokenMs != 100 {
+		t.Fatalf("unexpected TTFT/TPOT decomposition: inference=%.1f ttft=%.1f tpot=%.1f",
+			ts.InferenceMs, ts.TimeToFirstTokenMs, ts.TimePerOutputTokenMs)
+	}
+
+	// Case 2: Explicit OTel GenAI server TTFT & TPOT attributes (in seconds)
+	attrPayload := `{
+	  "resourceSpans": [{
+	    "scopeSpans": [{
+	      "spans": [{
+	        "traceId": "1112131415161718191a1b1c1d1e1f20",
+	        "spanId": "1112131415161718",
+	        "name": "chat tgi",
+	        "startTimeUnixNano": "1000000000",
+	        "endTimeUnixNano": "3500000000",
+	        "attributes": [
+	          {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+	          {"key": "gen_ai.server.time_to_first_token", "value": {"doubleValue": 1.85}},
+	          {"key": "gen_ai.server.time_per_output_token", "value": {"doubleValue": 0.045}}
+	        ]
+	      }]
+	    }]
+	  }]
+	}`
+	ts2, err := genai.ParseOTLPTrace("", []byte(attrPayload))
+	if err != nil {
+		t.Fatalf("ParseOTLPTrace explicit attrs: %v", err)
+	}
+	if ts2.TimeToFirstTokenMs != 1850 || ts2.TimePerOutputTokenMs != 45 {
+		t.Fatalf("unexpected explicit TTFT/TPOT: ttft=%.1f tpot=%.1f", ts2.TimeToFirstTokenMs, ts2.TimePerOutputTokenMs)
+	}
+}

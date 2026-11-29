@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/iyedM/kubepilot/internal/collector/offline"
-	"github.com/iyedM/kubepilot/internal/rules"
 	"github.com/iyedM/kubepilot/internal/snapshot"
 )
 
@@ -252,18 +251,24 @@ func MCPTools() []MCPTool {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"scenario_name":            map[string]any{"type": "string", "description": "Optional label for the simulated scenario."},
-					"namespace":                map[string]any{"type": "string", "description": "Target namespace (default 'genai')."},
-					"cfs_throttled_pct":        map[string]any{"type": "number", "description": "Simulated cAdvisor CFS throttled period percentage (0..100)."},
-					"oom_killed":               map[string]any{"type": "boolean", "description": "Inject container exitCode=137 OOMKilled state."},
-					"oom_target":               map[string]any{"type": "string", "description": "Target container for OOM ('model-server' or 'chat-api')."},
-					"unschedulable_reason":     map[string]any{"type": "string", "description": "Optional FailedScheduling reason: '', 'insufficient_cpu', 'node_taint', 'pvc_unbound', 'node_selector'."},
-					"readiness_probe_mode":     map[string]any{"type": "string", "description": "Optional readiness fault: '', 'http_404', 'initial_delay_600'."},
-					"cold_start_init_sec":      map[string]any{"type": "number", "description": "Init-container model fetch duration in seconds (0..180)."},
-					"config_threads":           map[string]any{"type": "integer", "description": "Inference server --threads flag (4 = healthy, 1 = regression)."},
-					"host_psi_ms_per_sec":      map[string]any{"type": "number", "description": "Linux PSI CPU waiting stall rate in ms/s (0..150)."},
-					"app_pre_inference_gap_ms": map[string]any{"type": "number", "description": "Pre-inference gap before GenAI client span in ms (0..3000)."},
-					"decoy_noise_oom":          map[string]any{"type": "boolean", "description": "Inject an unrelated OOMKilled pod in the 'noise' namespace to verify zero false attribution."},
+					"scenario_name":              map[string]any{"type": "string", "description": "Optional label for the simulated scenario."},
+					"namespace":                  map[string]any{"type": "string", "description": "Target namespace (default 'genai')."},
+					"cfs_throttled_pct":          map[string]any{"type": "number", "description": "Simulated cAdvisor CFS throttled period percentage (0..100)."},
+					"oom_killed":                 map[string]any{"type": "boolean", "description": "Inject container exitCode=137 OOMKilled state."},
+					"oom_target":                 map[string]any{"type": "string", "description": "Target container for OOM ('model-server' or 'chat-api')."},
+					"unschedulable_reason":       map[string]any{"type": "string", "description": "Optional FailedScheduling reason: '', 'insufficient_cpu', 'node_taint', 'pvc_unbound', 'node_selector'."},
+					"readiness_probe_mode":       map[string]any{"type": "string", "description": "Optional readiness fault: '', 'http_404', 'initial_delay_600'."},
+					"cold_start_init_sec":        map[string]any{"type": "number", "description": "Init-container model fetch duration in seconds (0..180)."},
+					"config_threads":             map[string]any{"type": "integer", "description": "Inference server --threads flag (4 = healthy, 1 = regression)."},
+					"host_psi_ms_per_sec":        map[string]any{"type": "number", "description": "Linux PSI CPU waiting stall rate in ms/s (0..150)."},
+					"app_pre_inference_gap_ms":   map[string]any{"type": "number", "description": "Pre-inference gap before GenAI client span in ms (0..3000)."},
+					"vllm_kv_cache_pct":          map[string]any{"type": "number", "description": "Simulated vLLM PagedAttention GPU KV-cache utilization percentage (0..100)."},
+					"vllm_requests_waiting":      map[string]any{"type": "integer", "description": "Simulated queued vLLM requests waiting on KV blocks."},
+					"vllm_preemptions":           map[string]any{"type": "integer", "description": "Simulated vLLM sequence preemptions in window."},
+					"gpu_clock_throttle_bitmask": map[string]any{"type": "integer", "description": "Simulated NVML DCGM_FI_DEV_CLOCK_THROTTLE_REASONS bitmask (e.g. 96 = SW+HW thermal slowdown)."},
+					"gpu_xid_code":               map[string]any{"type": "integer", "description": "Simulated NVIDIA DCGM XID hardware fault code (e.g. 31, 48, 79)."},
+					"gpu_temp_celsius":           map[string]any{"type": "number", "description": "Simulated GPU temperature in °C."},
+					"decoy_noise_oom":            map[string]any{"type": "boolean", "description": "Inject an unrelated OOMKilled pod in the 'noise' namespace to verify zero false attribution."},
 				},
 			},
 		},
@@ -638,7 +643,7 @@ func (s *Server) resolveIncidentForMCP(ctx context.Context, id string) (Incident
 			if snap, meta, err := offline.LoadRunDir(candidate, offline.Options{
 				SkewTolerance: s.cfg.LiveConfig.SkewTolerance,
 			}); err == nil {
-				rep := rules.Diagnose(snap)
+				rep := diagnoseSnapshot(snap)
 				loaded := s.buildRecord(ctx, "run-dir", id, snap, rep)
 				if meta != nil && meta.RunID != "" {
 					loaded.ID = meta.RunID
@@ -737,7 +742,7 @@ func (s *Server) callMCPTool(ctx context.Context, name string, rawArgs json.RawM
 			}
 		}
 
-		rep := rules.Diagnose(snap)
+		rep := diagnoseSnapshot(snap)
 		rec := s.buildRecord(dctx, source, runID, snap, rep)
 		if runID != "" {
 			rec.ID = runID
@@ -844,18 +849,24 @@ func (s *Server) callMCPTool(ctx context.Context, name string, rawArgs json.RawM
 
 	case "kubepilot_simulate_what_if":
 		var args struct {
-			ScenarioName         string  `json:"scenario_name"`
-			Namespace            string  `json:"namespace"`
-			CFSThrottledPct      float64 `json:"cfs_throttled_pct"`
-			OOMKilled            bool    `json:"oom_killed"`
-			OOMTarget            string  `json:"oom_target"`
-			UnschedulableReason  string  `json:"unschedulable_reason"`
-			ReadinessProbeMode   string  `json:"readiness_probe_mode"`
-			ColdStartInitSec     float64 `json:"cold_start_init_sec"`
-			ConfigThreads        int     `json:"config_threads"`
-			HostPSIMsPerSec      float64 `json:"host_psi_ms_per_sec"`
-			AppPreInferenceGapMs float64 `json:"app_pre_inference_gap_ms"`
-			DecoyNoiseOOM        bool    `json:"decoy_noise_oom"`
+			ScenarioName            string  `json:"scenario_name"`
+			Namespace               string  `json:"namespace"`
+			CFSThrottledPct         float64 `json:"cfs_throttled_pct"`
+			OOMKilled               bool    `json:"oom_killed"`
+			OOMTarget               string  `json:"oom_target"`
+			UnschedulableReason     string  `json:"unschedulable_reason"`
+			ReadinessProbeMode      string  `json:"readiness_probe_mode"`
+			ColdStartInitSec        float64 `json:"cold_start_init_sec"`
+			ConfigThreads           int     `json:"config_threads"`
+			HostPSIMsPerSec         float64 `json:"host_psi_ms_per_sec"`
+			AppPreInferenceGapMs    float64 `json:"app_pre_inference_gap_ms"`
+			VLLMKVCachePct          float64 `json:"vllm_kv_cache_pct"`
+			VLLMRequestsWaiting     int     `json:"vllm_requests_waiting"`
+			VLLMPreemptions         int     `json:"vllm_preemptions"`
+			GPUClockThrottleBitmask uint64  `json:"gpu_clock_throttle_bitmask"`
+			GPUXIDCode              int     `json:"gpu_xid_code"`
+			GPUTempCelsius          float64 `json:"gpu_temp_celsius"`
+			DecoyNoiseOOM           bool    `json:"decoy_noise_oom"`
 		}
 		if len(rawArgs) > 0 {
 			if err := json.Unmarshal(rawArgs, &args); err != nil {
@@ -863,20 +874,26 @@ func (s *Server) callMCPTool(ctx context.Context, name string, rawArgs json.RawM
 			}
 		}
 		snap := BuildSimulatedSnapshot(SimulateRequest{
-			ScenarioName:         args.ScenarioName,
-			Namespace:            args.Namespace,
-			CFSThrottledPct:      args.CFSThrottledPct,
-			OOMKilled:            args.OOMKilled,
-			OOMTarget:            args.OOMTarget,
-			UnschedulableReason:  args.UnschedulableReason,
-			ReadinessProbeMode:   args.ReadinessProbeMode,
-			ColdStartInitSec:     args.ColdStartInitSec,
-			ConfigThreads:        args.ConfigThreads,
-			HostPSIMsPerSec:      args.HostPSIMsPerSec,
-			AppPreInferenceGapMs: args.AppPreInferenceGapMs,
-			DecoyNoiseOOM:        args.DecoyNoiseOOM,
+			ScenarioName:            args.ScenarioName,
+			Namespace:               args.Namespace,
+			CFSThrottledPct:         args.CFSThrottledPct,
+			OOMKilled:               args.OOMKilled,
+			OOMTarget:               args.OOMTarget,
+			UnschedulableReason:     args.UnschedulableReason,
+			ReadinessProbeMode:      args.ReadinessProbeMode,
+			ColdStartInitSec:        args.ColdStartInitSec,
+			ConfigThreads:           args.ConfigThreads,
+			HostPSIMsPerSec:         args.HostPSIMsPerSec,
+			AppPreInferenceGapMs:    args.AppPreInferenceGapMs,
+			VLLMKVCachePct:          args.VLLMKVCachePct,
+			VLLMRequestsWaiting:     args.VLLMRequestsWaiting,
+			VLLMPreemptions:         args.VLLMPreemptions,
+			GPUClockThrottleBitmask: args.GPUClockThrottleBitmask,
+			GPUXIDCode:              args.GPUXIDCode,
+			GPUTempCelsius:          args.GPUTempCelsius,
+			DecoyNoiseOOM:           args.DecoyNoiseOOM,
 		})
-		rep := rules.Diagnose(snap)
+		rep := diagnoseSnapshot(snap)
 		rec := s.buildRecord(ctx, "mcp-simulator", args.ScenarioName, snap, rep)
 		rec.Telemetry = nil
 		return mcpToolSuccess(rec)

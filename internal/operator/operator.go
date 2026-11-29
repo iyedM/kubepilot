@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/iyedM/kubepilot/internal/collector/live"
+	"github.com/iyedM/kubepilot/internal/gpudiag"
 	"github.com/iyedM/kubepilot/internal/rules"
 	"github.com/iyedM/kubepilot/internal/server"
 	"github.com/iyedM/kubepilot/internal/snapshot"
@@ -228,7 +229,7 @@ func (c *Controller) reconcileItem(ctx context.Context, item GenAIIncident) erro
 	if err != nil {
 		return fmt.Errorf("collect for GenAIIncident %s/%s: %w", item.Metadata.Namespace, item.Metadata.Name, err)
 	}
-	rep := rules.Diagnose(snap)
+	rep := gpudiag.AugmentReport(snap, rules.Diagnose(snap))
 
 	var cost *server.CostSummary
 	if c.cfg.CostEstimator != nil {

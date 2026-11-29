@@ -32,12 +32,20 @@ const (
 	attrCachedInputTokens = "gen_ai.usage.cache_read.input_tokens"
 	attrTokenType         = "gen_ai.token.type"
 
-	// Privacy-sensitive attributes that MUST NEVER be copied into a Snapshot
-	// (CLAUDE.md rule 4).
+	// Streaming latency decomposition attributes (OTel GenAI semantic conventions, in seconds).
+	attrServerTTFTSeconds = "gen_ai.server.time_to_first_token"
+	attrServerTPOTSeconds = "gen_ai.server.time_per_output_token"
+
+	// Privacy-sensitive attributes and streaming events that MUST NEVER have
+	// their text payloads copied into a Snapshot (CLAUDE.md rule 4).
 	attrInputMessages      = "gen_ai.input.messages"
 	attrOutputMessages     = "gen_ai.output.messages"
 	attrSystemInstructions = "gen_ai.system_instructions"
+	attrLegacyPrompt       = "gen_ai.prompt"
+	attrLegacyCompletion   = "gen_ai.completion"
 	eventInferenceDetails  = "gen_ai.client.inference.operation.details"
+	eventCompletionChunk   = "gen_ai.content.completion.chunk"
+	eventChoiceChunk       = "gen_ai.choice.chunk"
 
 	// Non-gen_ai attributes carried on GenAI spans.
 	attrSystemFingerprint = "openai.response.system_fingerprint"
@@ -54,10 +62,14 @@ const (
 	metricOTLPOperationDuration = "gen_ai.client.operation.duration"
 	metricOTLPInferenceDuration = "gen_ai.client.inference.duration"
 	metricOTLPTokenUsage        = "gen_ai.client.token.usage"
+	metricOTLPServerTTFT        = "gen_ai.server.time_to_first_token"
+	metricOTLPServerTPOT        = "gen_ai.server.time_per_output_token"
 
 	promPrefixOperationDuration = "gen_ai_client_operation_duration_seconds"
 	promPrefixInferenceDuration = "gen_ai_client_inference_duration_seconds"
 	promPrefixTokenUsage        = "gen_ai_client_token_usage"
+	promPrefixServerTTFT        = "gen_ai_server_time_to_first_token_seconds"
+	promPrefixServerTPOT        = "gen_ai_server_time_per_output_token_seconds"
 
 	promLabelOperationName = "gen_ai_operation_name"
 	promLabelRequestModel  = "gen_ai_request_model"
@@ -69,7 +81,9 @@ const (
 // completion text that must never be collected by default.
 func IsSensitiveKey(key string) bool {
 	switch key {
-	case attrInputMessages, attrOutputMessages, attrSystemInstructions, eventInferenceDetails:
+	case attrInputMessages, attrOutputMessages, attrSystemInstructions,
+		attrLegacyPrompt, attrLegacyCompletion,
+		eventInferenceDetails, eventCompletionChunk, eventChoiceChunk:
 		return true
 	default:
 		return false
@@ -102,6 +116,26 @@ func PromQueryOperationDurationCount() string {
 // GenAI client operation duration sum counter.
 func PromQueryOperationDurationSum() string {
 	return promPrefixOperationDuration + "_sum"
+}
+
+// PromQueryServerTTFTCount returns the Prometheus counter name for GenAI TTFT observations.
+func PromQueryServerTTFTCount() string {
+	return promPrefixServerTTFT + "_count"
+}
+
+// PromQueryServerTTFTSum returns the Prometheus sum counter name for GenAI TTFT seconds.
+func PromQueryServerTTFTSum() string {
+	return promPrefixServerTTFT + "_sum"
+}
+
+// PromQueryServerTPOTCount returns the Prometheus counter name for GenAI TPOT observations.
+func PromQueryServerTPOTCount() string {
+	return promPrefixServerTPOT + "_count"
+}
+
+// PromQueryServerTPOTSum returns the Prometheus sum counter name for GenAI TPOT seconds.
+func PromQueryServerTPOTSum() string {
+	return promPrefixServerTPOT + "_sum"
 }
 
 // PromSeriesLabels holds the normalized GenAI labels extracted from a
@@ -173,7 +207,15 @@ type otlpSpan struct {
 	StartTimeUnixNano any            `json:"startTimeUnixNano"`
 	EndTimeUnixNano   any            `json:"endTimeUnixNano"`
 	Attributes        []otlpKeyValue `json:"attributes"`
+	Events            []otlpEvent    `json:"events"`
 	Status            otlpStatus     `json:"status"`
+}
+
+// otlpEvent intentionally omits event Attributes so streaming completion chunk
+// text payloads are never deserialized into memory.
+type otlpEvent struct {
+	Name         string `json:"name"`
+	TimeUnixNano any    `json:"timeUnixNano"`
 }
 
 type otlpStatus struct {
@@ -220,12 +262,13 @@ func ParseOTLPTrace(traceIDHint string, raw []byte) (*snapshot.TraceSummary, err
 	}
 
 	var (
-		httpStartNs  int64
-		httpEndNs    int64
-		hasHTTPSpan  bool
-		genaiStartNs int64
-		genaiEndNs   int64
-		hasGenAISpan bool
+		httpStartNs      int64
+		httpEndNs        int64
+		hasHTTPSpan      bool
+		genaiStartNs     int64
+		genaiEndNs       int64
+		hasGenAISpan     bool
+		firstChunkTimeNs int64
 	)
 
 	for _, rs := range resSpans {
@@ -254,6 +297,13 @@ func ParseOTLPTrace(traceIDHint string, raw []byte) (*snapshot.TraceSummary, err
 					genaiEndNs = endNs
 					out.SpanID = decodeID(sp.SpanID)
 					populateFromGenAIAttrs(out, attrs)
+					for _, ev := range sp.Events {
+						if ev.Name == eventCompletionChunk || ev.Name == eventChoiceChunk {
+							if evNs := parseNano(ev.TimeUnixNano); evNs > 0 && (firstChunkTimeNs == 0 || evNs < firstChunkTimeNs) {
+								firstChunkTimeNs = evNs
+							}
+						}
+					}
 					if isErrorStatus(sp.Status.Code) || out.ErrorType != "" {
 						out.Error = true
 						if sp.Status.Message != "" {
@@ -284,6 +334,12 @@ func ParseOTLPTrace(traceIDHint string, raw []byte) (*snapshot.TraceSummary, err
 		out.EndTime = time.Unix(0, genaiEndNs).UTC()
 		if genaiEndNs >= genaiStartNs {
 			out.InferenceMs = float64(genaiEndNs-genaiStartNs) / 1e6
+		}
+		if out.TimeToFirstTokenMs <= 0 && firstChunkTimeNs >= genaiStartNs && genaiStartNs > 0 {
+			out.TimeToFirstTokenMs = float64(firstChunkTimeNs-genaiStartNs) / 1e6
+		}
+		if out.TimePerOutputTokenMs <= 0 && out.TimeToFirstTokenMs > 0 && out.OutputTokens > 1 && out.InferenceMs > out.TimeToFirstTokenMs {
+			out.TimePerOutputTokenMs = (out.InferenceMs - out.TimeToFirstTokenMs) / float64(out.OutputTokens-1)
 		}
 	}
 	if hasHTTPSpan {
@@ -387,6 +443,12 @@ func populateFromGenAIAttrs(out *snapshot.TraceSummary, attrs map[string]any) {
 	out.SystemFingerprint = asString(attrs[attrSystemFingerprint])
 	out.ServerAddress = asString(attrs[attrServerAddress])
 	out.ServerPort = asInt(attrs[attrServerPort])
+	if ttftSec := asFloat(attrs[attrServerTTFTSeconds]); ttftSec > 0 {
+		out.TimeToFirstTokenMs = ttftSec * 1000.0
+	}
+	if tpotSec := asFloat(attrs[attrServerTPOTSeconds]); tpotSec > 0 {
+		out.TimePerOutputTokenMs = tpotSec * 1000.0
+	}
 	if errType := asString(attrs[attrErrorType]); errType != "" {
 		out.ErrorType = errType
 		out.Error = true
@@ -474,6 +536,22 @@ func asInt(v any) int {
 	case string:
 		n, _ := strconv.Atoi(x)
 		return n
+	default:
+		return 0
+	}
+}
+
+func asFloat(v any) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case int:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case string:
+		f, _ := strconv.ParseFloat(x, 64)
+		return f
 	default:
 		return 0
 	}

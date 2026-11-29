@@ -57,8 +57,18 @@ func DefaultPrometheusQueries() map[string]string {
 		"pod_phase":                         `kube_pod_status_phase{namespace=~"genai|noise"} == 1`,
 		"genai_duration_count":              genai.PromQueryOperationDurationCount(),
 		"genai_duration_sum":                genai.PromQueryOperationDurationSum(),
+		"genai_ttft_count":                  genai.PromQueryServerTTFTCount(),
+		"genai_ttft_sum":                    genai.PromQueryServerTTFTSum(),
+		"genai_tpot_count":                  genai.PromQueryServerTPOTCount(),
+		"genai_tpot_sum":                    genai.PromQueryServerTPOTSum(),
 		"llama_predicted_tokens_per_second": `llamacpp:predicted_tokens_seconds`,
 		"llama_requests_deferred":           `llamacpp:requests_deferred`,
+		"vllm_gpu_cache_usage_perc":         `vllm:gpu_cache_usage_perc`,
+		"vllm_num_requests_waiting":         `vllm:num_requests_waiting`,
+		"vllm_num_preemptions_total":        `vllm:num_preemptions_total`,
+		"dcgm_clock_throttle_reasons":       `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`,
+		"dcgm_xid_errors":                   `DCGM_FI_DEV_XID_ERRORS`,
+		"dcgm_gpu_temp":                     `DCGM_FI_DEV_GPU_TEMP`,
 	}
 }
 
