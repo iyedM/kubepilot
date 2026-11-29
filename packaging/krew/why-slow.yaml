@@ -5,19 +5,20 @@ metadata:
 spec:
   version: v0.3.0
   homepage: https://github.com/iyedM/kubepilot
-  shortDescription: Explain why GenAI workloads are slow or failing
+  shortDescription: Explain why GenAI workloads are slow
   description: |
-    Diagnoses tail-latency spikes and failures in Kubernetes-hosted GenAI and
-    LLM inference workloads without mutating cluster state. Correlates
-    OpenTelemetry GenAI traces (from Tempo, with prompt and completion text
-    omitted), Kubernetes pod state and events, and Prometheus kernel and GPU
-    metrics (cAdvisor CFS throttling, Linux PSI CPU contention, vLLM KV-cache
-    saturation, and NVIDIA DCGM throttling or XID faults) through deterministic
-    rules to report the top three probable causes with timestamped evidence and
-    confidence scores, or abstains when evidence is ambiguous.
+    Diagnoses tail-latency regressions and silent resource saturation in running
+    Kubernetes GenAI and LLM inference workloads without mutating cluster state.
+    Correlates OpenTelemetry GenAI traces (from Tempo, with prompt and
+    completion text omitted), Kubernetes pod state and events, and standard
+    Prometheus metrics (cAdvisor CFS throttling and Linux PSI CPU contention,
+    plus optional vLLM KV-cache and NVIDIA DCGM GPU metrics when present)
+    through deterministic rules to report the top three probable causes with
+    timestamped evidence and confidence scores, or abstains when ambiguous.
   caveats: |
     Requires read-only RBAC permissions to list pods and events in the target
-    namespace, plus network access to Prometheus and Grafana Tempo.
+    namespace, plus network access to Prometheus and an OpenTelemetry trace
+    backend such as Grafana Tempo (GPU/vLLM/DCGM metrics are optional).
   platforms:
   - selector:
       matchLabels:

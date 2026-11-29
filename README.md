@@ -8,6 +8,7 @@
   <a href="https://github.com/iyedM/kubepilot/releases"><img src="https://img.shields.io/github/v/release/iyedM/kubepilot?label=release&amp;color=0ea5e9" alt="Release"/></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26%20(Zero%20External%20Deps)-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26"/></a>
   <a href="charts/kubepilot/templates/rbac.yaml"><img src="https://img.shields.io/badge/RBAC-Read--Only%20%C2%B7%20PSS--Restricted-10b981" alt="Security Posture"/></a>
+  <a href="https://glama.ai/mcp/servers/iyedM/kubepilot"><img src="https://glama.ai/mcp/servers/iyedM/kubepilot/badges/score.svg" alt="iyedM/kubepilot MCP server"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache-2.0"/></a>
 </p>
 
@@ -64,6 +65,16 @@ make build
 ./bin/kubepilot-server --listen 127.0.0.1:8090 --seed-runs-dir eval/runs/dev --seed-limit 19
 ```
 
+### Option 3: Connect as a Read-Only MCP Server (Claude Desktop, Cursor, Antigravity)
+
+[![iyedM/kubepilot MCP server](https://glama.ai/mcp/servers/iyedM/kubepilot/badges/score.svg)](https://glama.ai/mcp/servers/iyedM/kubepilot)
+
+Expose KubePilot's 6 strictly read-only tools (`readOnlyHint: true`, `destructiveHint: false`) over JSON-RPC 2.0 `stdio` or Streamable HTTP (`/mcp`) — see [`docs/mcp-server.md`](docs/mcp-server.md) for client configs:
+
+```sh
+./bin/kubepilot-server --mcp-stdio --seed-runs-dir eval/runs/dev
+```
+
 ---
 
 ## System Architecture
@@ -71,8 +82,8 @@ make build
 ```mermaid
 flowchart LR
     subgraph Signals["5-Channel Telemetry Input (Read-Only)"]
-        T["OTel GenAI Traces<br/>(Tempo · 0 Prompts)"]
-        P["Prometheus Metrics<br/>(CFS · PSI · KSM · llama.cpp)"]
+        T["OTel GenAI Traces<br/>(Tempo · TTFT/TPOT · 0 Prompts)"]
+        P["Prometheus Metrics<br/>(CFS · PSI · vLLM · DCGM)"]
         K["Kubernetes API<br/>(Pods · Events · PVCs)"]
         R["Client Request Logs<br/>(HTTP 502/504 · Latency)"]
         O["OpenCost API<br/>(/allocation/compute)"]
@@ -81,14 +92,15 @@ flowchart LR
     subgraph Engine["KubePilot Core (Go 1.26 · 0 Deps)"]
         A["GenAI Semantic Adapter<br/>(internal/genai)"]
         S["Correlated Snapshot<br/>(internal/snapshot)"]
-        D["Deterministic Rule Engine<br/>(8 Rules · 0 LLM Calls)"]
+        D["Deterministic Rule Engine<br/>(Frozen Core + GPU Diag)"]
         G["FinOps 2.0 + DevSecOps PSS<br/>+ Controlled SRE Runbook"]
     end
 
-    subgraph Outputs["SRE & Platform Outputs"]
+    subgraph Outputs["SRE, Platform & Agent Outputs"]
         CLI["why-slow & kubectl-why_slow"]
         UI["Embedded Web Console<br/>(SSE · Topology · What-If)"]
-        PM["Post-Mortem .md, GitOps Patch<br/>& Portable .tar.gz Bundles"]
+        MCP["Read-Only MCP Server<br/>(stdio & Streamable HTTP)"]
+        PM["Post-Mortem .md, GitOps PR<br/>& Portable .tar.gz Bundles"]
         AM["Prometheus /metrics &<br/>Alertmanager Auto-Triage"]
     end
 
@@ -100,6 +112,7 @@ flowchart LR
     O --> G
     G --> CLI
     G --> UI
+    G --> MCP
     G --> PM
     G --> AM
 ```
