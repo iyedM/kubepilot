@@ -14,18 +14,24 @@ import (
 
 	"github.com/iyedM/kubepilot/internal/collector/live"
 	"github.com/iyedM/kubepilot/internal/collector/offline"
+	"github.com/iyedM/kubepilot/internal/cost"
 	"github.com/iyedM/kubepilot/internal/rules"
+	"github.com/iyedM/kubepilot/internal/server"
 	"github.com/iyedM/kubepilot/internal/snapshot"
 )
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	if err := runWithIO(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "why-slow: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string, out io.Writer) error {
+	return runWithIO(args, os.Stdin, out)
+}
+
+func runWithIO(args []string, in io.Reader, out io.Writer) error {
 	fs := flag.NewFlagSet("why-slow", flag.ContinueOnError)
 	runDir := fs.String("run-dir", "", "Offline evaluation run directory (run.json + exports)")
 	snapPath := fs.String("snapshot", "", "Path to a serialized snapshot.Snapshot JSON file")
@@ -38,10 +44,27 @@ func run(args []string, out io.Writer) error {
 	obsNamespace := fs.String("obs-namespace", "observability", "Observability stack Kubernetes namespace")
 	promURL := fs.String("prometheus-url", "", "Direct Prometheus base URL (optional; defaults to Kubernetes service proxy)")
 	tempoURL := fs.String("tempo-url", "", "Direct Tempo base URL (optional; defaults to Kubernetes service proxy)")
+	openCostURL := fs.String("opencost-url", "", "Optional OpenCost base URL when running --mcp-stdio")
+	mcpStdio := fs.Bool("mcp-stdio", false, "Run as a read-only Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout")
 	format := fs.String("format", "text", "Output format: text or json")
 
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+
+	if *mcpStdio {
+		srv := server.New(server.Config{
+			LiveConfig: live.Config{
+				Kubeconfig:    *kubeconfig,
+				Namespace:     *namespace,
+				ObsNamespace:  *obsNamespace,
+				PrometheusURL: *promURL,
+				TempoURL:      *tempoURL,
+				SkewTolerance: *skew,
+			},
+			CostEstimator: cost.NewEstimator(cost.Config{OpenCostURL: *openCostURL}),
+		})
+		return srv.ServeMCPStdio(context.Background(), in, out)
 	}
 
 	var fromTS, toTS time.Time

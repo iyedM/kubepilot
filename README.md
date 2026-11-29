@@ -116,6 +116,7 @@ flowchart LR
 - **Convention-Proof `gen_ai.*` Adapter:** All unstable OpenTelemetry GenAI semantic convention names live exclusively inside [`internal/genai/adapter.go`](internal/genai/adapter.go) (documented in [`docs/genai-conventions.md`](docs/genai-conventions.md)).
 - **Multiple Consumption Modes & SRE Integrations:**
   - **`why-slow` CLI / `kubectl why-slow` Native Plugin** ([`cmd/why-slow`](cmd/why-slow/main.go), [`packaging/krew/why-slow.yaml`](packaging/krew/why-slow.yaml))
+  - **Native Read-Only Model Context Protocol (MCP) Server** (`--mcp-stdio` & `/mcp` JSON-RPC 2.0, [`docs/mcp-server.md`](docs/mcp-server.md)) for grounding Claude Code, Cursor, VS Code, Gemini CLI & LangGraph agents on deterministic evidence (`readOnlyHint=true`)
   - **`kubepilot-server` HTTP API & Embedded Web UI** ([`cmd/kubepilot-server`](cmd/kubepilot-server/main.go), [`internal/server`](internal/server/server.go), [`internal/ui`](internal/ui/ui.go)) with interactive blast-radius topology, 4-lane signal swimlanes, Baseline vs. Incident comparator, DevSecOps & Runbook governance tab, real-time SSE streaming (`/api/v1/stream`), and an interactive **What-If Chaos Sandbox** (`/api/v1/simulate`)
   - **SRE Post-Mortem Markdown, GitOps Patch & Portable `.tar.gz` Bundles** (`/api/v1/incidents/{id}/postmortem`, `/api/v1/incidents/{id}/bundle`, `/api/v1/incidents/{id}/compare`)
   - **Prometheus `/metrics` Exporter, Alertmanager Auto-Triage Receiver & Official Grafana Dashboard** (`/metrics`, `/api/v1/alerts/alertmanager`, [`charts/kubepilot/dashboards/kubepilot-overview.json`](charts/kubepilot/dashboards/kubepilot-overview.json))
@@ -126,6 +127,7 @@ flowchart LR
 | Endpoint | Method | Description |
 |---|---|---|
 | `/metrics` | `GET` | Prometheus metrics exporter (`kubepilot_incidents_by_cause_total`, `kubepilot_incident_waste_dollars_total`, etc.) |
+| `/mcp` | `GET` / `POST` | Model Context Protocol (MCP) Streamable HTTP / JSON-RPC 2.0 server exposing 6 read-only deterministic tools, 2 resources & grounded prompt |
 | `/api/v1/stream` | `GET` | Real-time Server-Sent Events (SSE) stream of newly diagnosed incidents |
 | `/api/v1/diagnose` | `GET` / `POST` | Diagnose a live cluster window, OpenTelemetry `trace_id`, or offline `run_dir` |
 | `/api/v1/simulate` | `POST` | Interactive What-If Chaos Simulator against the unmodified deterministic Go rule engine |
@@ -195,6 +197,7 @@ We evaluated **Grafana Beyla `v3.39.1`** (`go.opentelemetry.io/obi`) in both SDK
 ## Documentation Index
 
 - **Independent Verification & Field Evaluation Guide:** [`docs/independent-verification.md`](docs/independent-verification.md) and [External Diagnosis Feedback Template](.github/ISSUE_TEMPLATE/diagnosis-feedback.yml)
+- **Model Context Protocol (MCP) Server Guide:** [`docs/mcp-server.md`](docs/mcp-server.md)
 - **DevSecOps STRIDE Threat Model, Empirical Limitations & Fair Tool Positioning:** [`docs/security-and-limitations.md`](docs/security-and-limitations.md)
 - **Landscape Analysis (P0):** [`docs/landscape.md`](docs/landscape.md)
 - **Lab & Reproducible Faults (P1):** [`docs/lab.md`](docs/lab.md) and [`docs/genai-conventions.md`](docs/genai-conventions.md)

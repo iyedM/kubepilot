@@ -34,3 +34,14 @@ func TestWhySlowTextAndJSON(t *testing.T) {
 		t.Errorf("unexpected json report: %+v", rep)
 	}
 }
+
+func TestWhySlowMCPStdio(t *testing.T) {
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n")
+	var out bytes.Buffer
+	if err := runWithIO([]string{"--mcp-stdio"}, in, &out); err != nil {
+		t.Fatalf("why-slow --mcp-stdio: %v", err)
+	}
+	if !strings.Contains(out.String(), "kubepilot_diagnose") || !strings.Contains(out.String(), `"readOnlyHint":true`) {
+		t.Fatalf("unexpected MCP tools/list output:\n%s", out.String())
+	}
+}

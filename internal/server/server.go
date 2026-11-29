@@ -327,6 +327,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/healthz", s.handleHealth)
 	s.mux.HandleFunc("/readyz", s.handleHealth)
 	s.mux.HandleFunc("/metrics", s.handleMetrics)
+	s.mux.HandleFunc("/mcp", s.handleMCP)
 	s.mux.HandleFunc("/api/v1/stream", s.handleStream)
 	s.mux.HandleFunc("/api/v1/diagnose", s.handleDiagnose)
 	s.mux.HandleFunc("/api/v1/simulate", s.handleSimulate)
@@ -351,6 +352,7 @@ func (s *Server) registerRoutes() {
 					"/healthz",
 					"/readyz",
 					"/metrics",
+					"/mcp",
 					"/api/v1/stream",
 					"/api/v1/diagnose",
 					"/api/v1/simulate",
