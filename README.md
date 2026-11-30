@@ -8,6 +8,8 @@
   <a href="https://github.com/iyedM/kubepilot/releases"><img src="https://img.shields.io/github/v/release/iyedM/kubepilot?label=release&amp;color=0ea5e9" alt="Release"/></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26%20(Zero%20External%20Deps)-00ADD8?logo=go&amp;logoColor=white" alt="Go 1.26"/></a>
   <a href="charts/kubepilot/templates/rbac.yaml"><img src="https://img.shields.io/badge/RBAC-Read--Only%20%C2%B7%20PSS--Restricted-10b981" alt="Security Posture"/></a>
+  <a href="https://artifacthub.io/packages/search?repo=kubepilot"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/kubepilot" alt="Artifact Hub (Helm)"/></a>
+  <a href="https://artifacthub.io/packages/search?repo=kubepilot-krew"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/kubepilot-krew" alt="Artifact Hub (Krew)"/></a>
   <a href="https://glama.ai/mcp/servers/iyedM/kubepilot"><img src="https://glama.ai/mcp/servers/iyedM/kubepilot/badges/score.svg" alt="iyedM/kubepilot MCP server"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache-2.0"/></a>
 </p>
