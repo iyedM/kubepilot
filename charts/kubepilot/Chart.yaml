@@ -1,18 +1,53 @@
 apiVersion: v2
 name: kubepilot
-description: Read-only Kubernetes diagnosis service and Web UI explaining why GenAI requests were slow or failed
+description: Strictly read-only Kubernetes and GenAI root-cause diagnosis service, Web Console, MCP Server, and CRD Operator
 type: application
 version: 0.3.0
 appVersion: "0.3.0"
+icon: https://raw.githubusercontent.com/iyedM/kubepilot/main/docs/assets/kubepilot-icon.svg
 keywords:
   - kubernetes
   - genai
+  - llm
   - opentelemetry
   - prometheus
   - tempo
   - observability
+  - mcp
+  - vllm
+  - finops
 home: https://github.com/iyedM/kubepilot
 sources:
   - https://github.com/iyedM/kubepilot
 maintainers:
-  - name: iyedM
+  - name: Iyed Mohamed
+    email: iyed.mohamed0103@gmail.com
+    url: https://github.com/iyedM
+annotations:
+  artifacthub.io/category: monitoring-logging
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/operator: "true"
+  artifacthub.io/operatorCapabilities: Deep Insights
+  artifacthub.io/images: |
+    - name: kubepilot
+      image: ghcr.io/iyedm/kubepilot:0.3.0
+  artifacthub.io/links: |
+    - name: GitHub Repository
+      url: https://github.com/iyedM/kubepilot
+    - name: MCP Server Guide
+      url: https://github.com/iyedM/kubepilot/blob/main/docs/mcp-server.md
+    - name: Preprint DOI (Zenodo)
+      url: https://doi.org/10.5281/zenodo.23844969
+  artifacthub.io/crds: |
+    - kind: GenAIIncident
+      version: v1alpha1
+      name: genaiincidents.kubepilot.io
+      displayName: GenAI Incident
+      description: Declarative diagnosis request and status report for slow or degraded GenAI workloads
+  artifacthub.io/changes: |
+    - kind: added
+      description: Native read-only Model Context Protocol (MCP) JSON-RPC 2.0 server (--mcp-stdio and /mcp)
+    - kind: added
+      description: Production vLLM KV-cache saturation and NVIDIA DCGM GPU throttling/XID diagnostics
+    - kind: added
+      description: Crash-safe JSONL incident persistence (--store-path) with optional PSS-Restricted PVC

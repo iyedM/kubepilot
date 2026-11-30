@@ -1,0 +1,48 @@
+name: Publish Helm Repository (GitHub Pages)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-helm-repo:
+    name: Package Chart & Update gh-pages Index
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Lint and package Helm chart
+        run: |
+          helm lint --strict charts/kubepilot
+          mkdir -p /tmp/helm-pkg
+          helm package charts/kubepilot --destination /tmp/helm-pkg
+
+      - name: Update gh-pages branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages || true
+          WORK="/tmp/gh-pages-work"
+          mkdir -p "${WORK}"
+          if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
+            git worktree add "${WORK}" origin/gh-pages
+            git -C "${WORK}" checkout -B gh-pages
+          else
+            git worktree add --detach "${WORK}"
+            git -C "${WORK}" checkout --orphan gh-pages
+            git -C "${WORK}" rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp /tmp/helm-pkg/*.tgz "${WORK}/"
+          touch "${WORK}/.nojekyll"
+          helm repo index "${WORK}" --url https://iyedm.github.io/kubepilot
+          git -C "${WORK}" add -A
+          if ! git -C "${WORK}" diff --cached --quiet; then
+            git -C "${WORK}" commit -m "chore(helm): update Helm repository index"
+            git -C "${WORK}" push origin gh-pages
+          fi

@@ -36,17 +36,18 @@ and outputs the **top-3 probable causes**, each with **timestamped evidence**, a
 ### Option 1: Install in Your Kubernetes Cluster (Helm, Terraform IaC & `kubectl why-slow` Plugin)
 
 ```sh
-# A. Deploy the read-only KubePilot server, Web Console & GenAIIncident CRD via Helm:
-helm upgrade --install kubepilot ./charts/kubepilot \
+# A. Deploy the read-only KubePilot server, Web Console, MCP endpoint & GenAIIncident CRD via Helm:
+helm repo add kubepilot https://iyedm.github.io/kubepilot && helm repo update
+helm upgrade --install kubepilot kubepilot/kubepilot \
   --namespace kubepilot-system --create-namespace \
   --set targetNamespace=genai
 
 # B. Or provision via Terraform IaC (with PSS-Restricted namespaces, ResourceQuota & Zero-Trust NetworkPolicy):
 terraform -chdir=deploy/terraform init && terraform -chdir=deploy/terraform apply
 
-# C. Or install the native kubectl plugin (kubectl why-slow) via Go / Krew manifest:
-go install github.com/iyedM/kubepilot/cmd/why-slow@latest
-kubectl krew install --manifest=packaging/krew/why-slow.yaml
+# C. Install the native kubectl plugin (kubectl why-slow) via Krew Custom Index (or Go):
+kubectl krew index add kubepilot https://github.com/iyedM/kubepilot.git
+kubectl krew install kubepilot/why-slow
 
 # D. Diagnose any live Kubernetes namespace over the last 5 minutes (requires only get/list/watch RBAC):
 kubectl why-slow --namespace genai --prometheus-url http://localhost:9090 --tempo-url http://localhost:3200

@@ -2,6 +2,16 @@ apiVersion: krew.googlecontainertools.github.com/v1alpha2
 kind: Plugin
 metadata:
   name: why-slow
+  annotations:
+    artifacthub.io/category: monitoring-logging
+    artifacthub.io/license: Apache-2.0
+    artifacthub.io/changes: |
+      - kind: added
+        description: Native read-only MCP JSON-RPC 2.0 server mode (--mcp-stdio)
+      - kind: added
+        description: Production vLLM KV-cache and NVIDIA DCGM GPU throttling/XID diagnostics
+      - kind: added
+        description: Streaming OpenTelemetry GenAI TTFT and TPOT extraction
 spec:
   version: v0.3.0
   homepage: https://github.com/iyedM/kubepilot
