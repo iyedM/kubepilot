@@ -40,6 +40,12 @@ jobs:
           fi
           cp /tmp/helm-pkg/*.tgz "${WORK}/"
           touch "${WORK}/.nojekyll"
+          cat > "${WORK}/artifacthub-repo.yml" <<'EOF'
+repositoryID: 7d6ec8d3-1efc-4156-9734-981dd185dbfb
+owners:
+  - name: Iyed Mohamed
+    email: iyed.mohamed0103@gmail.com
+EOF
           helm repo index "${WORK}" --url https://iyedm.github.io/kubepilot
           git -C "${WORK}" add -A
           if ! git -C "${WORK}" diff --cached --quiet; then
